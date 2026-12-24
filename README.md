@@ -2,17 +2,24 @@
 
 A Flutter Android music player and direct-audio / RSS podcast downloader that stores songs in **both private app storage and public device storage (`Music/Cadence/`)**.
 
-## Download APK
+## Download APK for Android
 
-Grab the latest Android APK from the [**Releases**](https://github.com/kutty-tech07/cadence-music/releases) page (`CadenceMusic-v1.0.apk`), or install on a connected device via:
+Tap the link below on your Android phone to download directly:
 
-```bash
-adb install CadenceMusic-v1.0.apk
-```
+- **Most modern Android phones (`arm64-v8a`, 20.0 MB):**
+  [**Download CadenceMusic-v1.0-arm64-v8a.apk**](https://github.com/kutty-tech07/cadence-music/raw/main/apk/CadenceMusic-v1.0-arm64-v8a.apk)
+- **Older 32-bit Android phones (`armeabi-v7a`, 17.8 MB):**
+  [**Download CadenceMusic-v1.0-armeabi-v7a.apk**](https://github.com/kutty-tech07/cadence-music/raw/main/apk/CadenceMusic-v1.0-armeabi-v7a.apk)
+
+### How to install on Android
+1. Download **`CadenceMusic-v1.0-arm64-v8a.apk`** (recommended for almost all Android phones).
+2. Open the **Files** (or **Downloads**) app and tap the downloaded `.apk`.
+3. If prompted, tap **Settings** → enable **Allow from this source** (*Install unknown apps*), then go back.
+4. Tap **Install**. *(If Google Play Protect flags an unrecognized app, that is normal for a newly built sideloaded APK signed with a debug key.)*
+5. Open **Cadence Music**, allow **Notifications** (for lock-screen playback controls), then open **Downloads** to paste a direct audio link or podcast RSS feed.
 
 ### Android compatibility
 - Android **7.0 (API 24)** – **16 (API 36)** (`compileSdk 37`)
-- Universal APK: `arm64-v8a`, `armeabi-v7a`, `x86_64`
 
 ## Features
 - **Direct link & RSS/podcast downloading**: Paste `.mp3`, `.m4a`, `.wav`, `.ogg`, `.flac`, `.aac`, or RSS/Atom feed URLs with live progress, cancel, and retry.
@@ -28,7 +35,7 @@ adb install CadenceMusic-v1.0.apk
 flutter pub get
 flutter analyze --no-fatal-infos
 flutter test
-flutter build apk --release
+flutter build apk --release --split-per-abi
 ```
 
-Note: The prebuilt `v1.0.0` APK is signed with the default debug keystore for sideloading. Configure your own release signing key in `android/app/build.gradle.kts` before store distribution.
+Note: The prebuilt `v1.0.0` APKs are signed with the default debug keystore for sideloading. Configure your own release signing key in `android/app/build.gradle.kts` before store distribution.
