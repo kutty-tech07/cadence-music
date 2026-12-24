@@ -8,6 +8,7 @@ import '../providers/radar_provider.dart';
 import '../screens/in_app_browser_screen.dart';
 import '../services/track_radar_service.dart';
 import '../utils/formatters.dart';
+import 'add_custom_source_dialog.dart';
 
 class TrackSearchSheet extends StatefulWidget {
   const TrackSearchSheet({
@@ -124,10 +125,6 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
   @override
   Widget build(BuildContext context) {
     final cs = Theme.of(context).colorScheme;
-    final links = TrackRadarService.instance.buildSearchLinks(
-      title: widget.track.title,
-      artist: widget.track.artist,
-    );
 
     return SafeArea(
       child: Column(
@@ -371,59 +368,78 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                   }),
 
                 const SizedBox(height: 18),
-                const Text(
-                  'Sites & Search Links (Built-in Browser)',
-                  style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Choose a Site (Built-in Browser)',
+                        style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+                      ),
+                    ),
+                    TextButton.icon(
+                      onPressed: () => AddCustomSourceDialog.show(context),
+                      icon: const Icon(Icons.add_rounded, size: 17),
+                      label: const Text('Add Site'),
+                    ),
+                  ],
                 ),
-                const SizedBox(height: 8),
-                Card(
-                  child: Column(
-                    children: [
-                      for (var i = 0; i < links.length; i++) ...[
-                        if (i > 0) const Divider(height: 1),
-                        ListTile(
-                          dense: true,
-                          onTap: () => _openInAppBrowser(links[i].url, links[i].label),
-                          leading: Icon(
-                            links[i].kind == 'open_audio'
-                                ? Icons.library_music_outlined
-                                : links[i].kind == 'store'
-                                    ? Icons.shopping_bag_outlined
-                                    : links[i].kind == 'stream'
-                                        ? Icons.play_circle_outline_rounded
-                                        : Icons.search_rounded,
-                            size: 20,
-                            color: links[i].kind == 'open_audio' ? cs.secondary : cs.primary,
-                          ),
-                          title: Text(
-                            links[i].label,
-                            style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
-                          ),
-                          subtitle: Text(
-                            links[i].subtitle,
-                            style: const TextStyle(fontSize: 11),
-                          ),
-                          trailing: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              IconButton(
-                                icon: const Icon(Icons.copy_rounded, size: 17),
-                                tooltip: 'Copy link',
-                                onPressed: () => _copy(links[i].url, links[i].label),
+                const SizedBox(height: 6),
+                Builder(
+                  builder: (context) {
+                    final sources = context.watch<RadarProvider>().enabledSources;
+                    final q = widget.track.searchQuery;
+                    return Card(
+                      child: Column(
+                        children: [
+                          for (var i = 0; i < sources.length; i++) ...[
+                            if (i > 0) const Divider(height: 1),
+                            ListTile(
+                              dense: true,
+                              onTap: () => _openInAppBrowser(
+                                sources[i].resolveUrl(q),
+                                sources[i].name,
                               ),
-                              IconButton(
-                                icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                                tooltip: 'Open externally',
-                                onPressed: () => TrackRadarService.instance.openExternalUrl(
-                                  links[i].url,
-                                ),
+                              leading: Icon(
+                                sources[i].isBuiltIn
+                                    ? Icons.public_rounded
+                                    : Icons.bookmark_outline_rounded,
+                                size: 20,
+                                color: sources[i].isBuiltIn ? cs.secondary : cs.primary,
                               ),
-                            ],
-                          ),
-                        ),
-                      ],
-                    ],
-                  ),
+                              title: Text(
+                                sources[i].name,
+                                style: const TextStyle(fontSize: 13, fontWeight: FontWeight.w600),
+                              ),
+                              subtitle: Text(
+                                sources[i].subtitle,
+                                style: const TextStyle(fontSize: 11),
+                              ),
+                              trailing: Row(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  IconButton(
+                                    icon: const Icon(Icons.copy_rounded, size: 17),
+                                    tooltip: 'Copy link',
+                                    onPressed: () => _copy(
+                                      sources[i].resolveUrl(q),
+                                      sources[i].name,
+                                    ),
+                                  ),
+                                  IconButton(
+                                    icon: const Icon(Icons.open_in_new_rounded, size: 18),
+                                    tooltip: 'Open externally',
+                                    onPressed: () => TrackRadarService.instance.openExternalUrl(
+                                      sources[i].resolveUrl(q),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    );
+                  },
                 ),
               ],
             ),

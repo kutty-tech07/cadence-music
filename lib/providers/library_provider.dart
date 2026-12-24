@@ -5,6 +5,7 @@ import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
+import '../models/custom_source.dart';
 import '../models/song.dart';
 import '../services/database_service.dart';
 import '../services/device_storage_service.dart';
@@ -39,6 +40,25 @@ class LibraryProvider extends ChangeNotifier {
   List<Playlist> _playlists = [];
   List<Playlist> get playlists => List.unmodifiable(_playlists);
 
+  List<PlayHistoryEntry> _playHistory = [];
+  List<PlayHistoryEntry> get playHistory => List.unmodifiable(_playHistory);
+
+  int get totalPlays => _songs.fold<int>(0, (acc, s) => acc + s.playCount);
+
+  List<({String artist, int plays})> get topArtists {
+    final counts = <String, int>{};
+    for (final s in _songs) {
+      if (s.playCount <= 0) continue;
+      final key = s.artist.trim().isEmpty ? 'Unknown Artist' : s.artist.trim();
+      counts[key] = (counts[key] ?? 0) + s.playCount;
+    }
+    final list = counts.entries
+        .map((e) => (artist: e.key, plays: e.value))
+        .toList()
+      ..sort((a, b) => b.plays.compareTo(a.plays));
+    return list.take(15).toList();
+  }
+
   String _searchQuery = '';
   String get searchQuery => _searchQuery;
 
@@ -61,7 +81,14 @@ class LibraryProvider extends ChangeNotifier {
     _themeModeIndex = prefs.getInt('theme_mode') ?? 1; // Dark default
     _songs = await DatabaseService.instance.getAllSongs();
     _playlists = await DatabaseService.instance.getAllPlaylists();
+    _playHistory = await DatabaseService.instance.getPlayHistory();
     _isLoading = false;
+    notifyListeners();
+  }
+
+  Future<void> clearPlayHistory() async {
+    await DatabaseService.instance.clearPlayHistory();
+    _playHistory = [];
     notifyListeners();
   }
 
@@ -168,8 +195,19 @@ class LibraryProvider extends ChangeNotifier {
     final idx = _songs.indexWhere((s) => s.id == songId);
     if (idx >= 0) {
       final list = [..._songs];
-      list[idx] = list[idx].copyWith(playCount: list[idx].playCount + 1);
+      final updated = list[idx].copyWith(playCount: list[idx].playCount + 1);
+      list[idx] = updated;
       _songs = list;
+      final entry = PlayHistoryEntry(
+        id: null,
+        songId: updated.id,
+        title: updated.title,
+        artist: updated.artist,
+        album: updated.album,
+        playedAt: DateTime.now(),
+      );
+      await DatabaseService.instance.insertPlayHistory(entry);
+      _playHistory = [entry, ..._playHistory].take(150).toList();
       notifyListeners();
     }
   }

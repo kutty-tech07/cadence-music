@@ -5,12 +5,15 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:provider/provider.dart';
 
+import '../models/custom_source.dart';
 import '../models/detected_track.dart';
 import '../providers/radar_provider.dart';
 import '../services/track_radar_service.dart';
 import '../utils/formatters.dart';
+import '../widgets/add_custom_source_dialog.dart';
 import '../widgets/track_search_sheet.dart';
 import 'in_app_browser_screen.dart';
+import 'listening_history_screen.dart';
 
 class RadarScreen extends StatefulWidget {
   const RadarScreen({
@@ -122,10 +125,108 @@ class _RadarScreenState extends State<RadarScreen> {
     );
   }
 
+  void _showManageSourcesSheet(BuildContext context) {
+    showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      builder: (ctx) => Consumer<RadarProvider>(
+        builder: (ctx, radar, _) {
+          final cs = Theme.of(ctx).colorScheme;
+          return SafeArea(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(20, 14, 20, 20),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: cs.outline,
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Manage Search Sites',
+                          style: TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => radar.resetSourcesToDefaults(),
+                        child: const Text('Reset'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Enable the sites you want shown when choosing where to look up a song, or add your own URL with {query}.',
+                    style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.65)),
+                  ),
+                  const SizedBox(height: 10),
+                  ConstrainedBox(
+                    constraints: const BoxConstraints(maxHeight: 320),
+                    child: ListView.builder(
+                      shrinkWrap: true,
+                      itemCount: radar.sources.length,
+                      itemBuilder: (_, idx) {
+                        final src = radar.sources[idx];
+                        return ListTile(
+                          contentPadding: EdgeInsets.zero,
+                          title: Text(src.name, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
+                          subtitle: Text(
+                            src.urlTemplate,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(fontSize: 11),
+                          ),
+                          trailing: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (!src.isBuiltIn)
+                                IconButton(
+                                  icon: Icon(Icons.delete_outline_rounded, size: 19, color: cs.error),
+                                  onPressed: () => radar.removeCustomSource(src.id),
+                                ),
+                              Switch(
+                                value: src.enabled,
+                                onChanged: (v) => radar.toggleSourceEnabled(src.id, v),
+                              ),
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                  const SizedBox(height: 10),
+                  SizedBox(
+                    width: double.infinity,
+                    child: FilledButton.icon(
+                      onPressed: () => AddCustomSourceDialog.show(ctx),
+                      icon: const Icon(Icons.add_rounded),
+                      label: const Text('Add Custom Site'),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          );
+        },
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final radar = context.watch<RadarProvider>();
     final cs = Theme.of(context).colorScheme;
+    final enabledSources = radar.enabledSources;
+    final selected = radar.selectedSource;
 
     final list = _playlistOnly
         ? radar.history.where((t) => t.playlistName != null && t.playlistName!.isNotEmpty).toList()
@@ -133,17 +234,23 @@ class _RadarScreenState extends State<RadarScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Radar & Browser'),
+        title: const Text('Radar & Sites'),
         actions: [
+          IconButton(
+            onPressed: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ListeningHistoryScreen(),
+                ),
+              );
+            },
+            icon: const Icon(Icons.history_rounded),
+            tooltip: 'Listening history',
+          ),
           IconButton(
             onPressed: () => _openBrowser('https://www.google.com', title: 'Browser'),
             icon: const Icon(Icons.public_rounded),
             tooltip: 'Open built-in browser',
-          ),
-          IconButton(
-            onPressed: _importPlaylistFile,
-            icon: const Icon(Icons.upload_file_rounded),
-            tooltip: 'Import CSV / TXT / M3U playlist',
           ),
           if (radar.history.isNotEmpty)
             PopupMenuButton<String>(
@@ -159,7 +266,7 @@ class _RadarScreenState extends State<RadarScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
         children: [
-          // Song Link / Playlist / Name Fetcher Card
+          // Song Link / Name Fetcher Card
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -167,12 +274,12 @@ class _RadarScreenState extends State<RadarScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Find Song Sites & Download Links',
+                    'Search Song or Fetch Link Details',
                     style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Paste a Spotify, YouTube / YouTube Music, SoundCloud, Deezer, or M3U link — or just type a song name. Cadence fetches details, searches open-audio downloads, and shows site links.',
+                    'Paste a Spotify, YouTube, SoundCloud, Deezer, or M3U link — or type a song name and pick any site to browse inside Cadence.',
                     style: TextStyle(
                       fontSize: 12,
                       color: cs.onSurface.withValues(alpha: 0.65),
@@ -227,7 +334,7 @@ class _RadarScreenState extends State<RadarScreen> {
                                   child: CircularProgressIndicator(strokeWidth: 2),
                                 )
                               : const Icon(Icons.travel_explore_rounded, size: 18),
-                          label: Text(radar.isFetchingLink ? 'Searching...' : 'Fetch Links'),
+                          label: Text(radar.isFetchingLink ? 'Searching...' : 'Fetch & Choose Site'),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -245,7 +352,7 @@ class _RadarScreenState extends State<RadarScreen> {
 
           const SizedBox(height: 14),
 
-          // Built-in Browser Quick Launch Card (Combined Spotify Web + Audio Sites)
+          // Choose Site / Custom Sources Manager Card
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -258,18 +365,19 @@ class _RadarScreenState extends State<RadarScreen> {
                       const SizedBox(width: 8),
                       const Expanded(
                         child: Text(
-                          'Built-in Browser',
+                          'Choose Site (Built-in Browser)',
                           style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                         ),
                       ),
-                      TextButton(
-                        onPressed: () => _openBrowser('https://www.google.com', title: 'Browser'),
-                        child: const Text('Open'),
+                      IconButton(
+                        onPressed: () => _showManageSourcesSheet(context),
+                        icon: const Icon(Icons.tune_rounded, size: 20),
+                        tooltip: 'Manage sites',
                       ),
                     ],
                   ),
                   Text(
-                    'Browse Spotify Web, music sites, and open-audio archives inside Cadence. Any direct audio link (.mp3/.m4a/.flac/.ogg) you tap gets offered for dual-storage download automatically.',
+                    'Select your preferred site or add custom bookmarks. Direct audio links (.mp3/.m4a/.flac/.ogg) tapped inside the browser save to both App and Device storage.',
                     style: TextStyle(
                       fontSize: 12,
                       color: cs.onSurface.withValues(alpha: 0.65),
@@ -280,32 +388,37 @@ class _RadarScreenState extends State<RadarScreen> {
                     spacing: 8,
                     runSpacing: 8,
                     children: [
+                      ...enabledSources.map((CustomSource src) {
+                        final isSel = src.id == selected.id;
+                        return ChoiceChip(
+                          selected: isSel,
+                          label: Text(src.name),
+                          onSelected: (_) {
+                            radar.setSelectedSourceId(src.id);
+                          },
+                        );
+                      }),
                       ActionChip(
-                        avatar: const Icon(Icons.library_music_outlined, size: 16),
-                        label: const Text('Spotify Web'),
-                        onPressed: () => _openBrowser('https://open.spotify.com', title: 'Spotify Web'),
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.headphones_outlined, size: 16),
-                        label: const Text('Internet Archive'),
-                        onPressed: () => _openBrowser('https://archive.org/details/audio', title: 'Internet Archive'),
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.album_outlined, size: 16),
-                        label: const Text('Jamendo'),
-                        onPressed: () => _openBrowser('https://www.jamendo.com', title: 'Jamendo'),
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.shopping_bag_outlined, size: 16),
-                        label: const Text('Bandcamp'),
-                        onPressed: () => _openBrowser('https://bandcamp.com', title: 'Bandcamp'),
-                      ),
-                      ActionChip(
-                        avatar: const Icon(Icons.play_circle_outline_rounded, size: 16),
-                        label: const Text('YouTube Music'),
-                        onPressed: () => _openBrowser('https://music.youtube.com', title: 'YouTube Music'),
+                        avatar: const Icon(Icons.add_rounded, size: 16),
+                        label: const Text('Add Site'),
+                        onPressed: () => AddCustomSourceDialog.show(context),
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 12),
+                  SizedBox(
+                    width: double.infinity,
+                    child: OutlinedButton.icon(
+                      onPressed: () {
+                        final q = _linkCtrl.text.trim();
+                        final targetUrl = q.isEmpty
+                            ? selected.resolveUrl('')
+                            : selected.resolveUrl(q);
+                        _openBrowser(targetUrl, title: selected.name);
+                      },
+                      icon: const Icon(Icons.open_in_browser_rounded, size: 18),
+                      label: Text('Open ${selected.name}'),
+                    ),
                   ),
                 ],
               ),
@@ -341,7 +454,7 @@ class _RadarScreenState extends State<RadarScreen> {
                 border: Border.all(color: cs.outline),
               ),
               child: Text(
-                'Paste a song or playlist link above, share a link from Spotify, or open the built-in browser to find audio sites.',
+                'Paste a song or playlist link above, add your favorite legal music sites, or open the built-in browser.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: cs.onSurface.withValues(alpha: 0.65)),
               ),
@@ -393,7 +506,7 @@ class _RadarScreenState extends State<RadarScreen> {
                         IconButton(
                           onPressed: () => _openSearchForTrack(track),
                           icon: const Icon(Icons.open_in_browser_rounded, size: 20),
-                          tooltip: 'Show sites & download links',
+                          tooltip: 'Choose site for track',
                         ),
                         IconButton(
                           onPressed: () => radar.deleteTrack(track.id),

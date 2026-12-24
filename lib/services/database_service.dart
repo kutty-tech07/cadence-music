@@ -1,6 +1,7 @@
 import 'package:path/path.dart' as p;
 import 'package:sqflite/sqflite.dart';
 
+import '../models/custom_source.dart';
 import '../models/detected_track.dart';
 import '../models/song.dart';
 
@@ -17,17 +18,21 @@ class DatabaseService {
 
     _db = await openDatabase(
       path,
-      version: 2,
+      version: 3,
       onConfigure: (db) async {
         await db.execute('PRAGMA foreign_keys = ON');
       },
       onCreate: (db, version) async {
         await _createV1Tables(db);
         await _createDetectedTracksTable(db);
+        await _createPlayHistoryTable(db);
       },
       onUpgrade: (db, oldVersion, newVersion) async {
         if (oldVersion < 2) {
           await _createDetectedTracksTable(db);
+        }
+        if (oldVersion < 3) {
+          await _createPlayHistoryTable(db);
         }
       },
     );
@@ -99,6 +104,19 @@ class DatabaseService {
     ''');
   }
 
+  Future<void> _createPlayHistoryTable(Database db) async {
+    await db.execute('''
+      CREATE TABLE IF NOT EXISTS play_history (
+        id INTEGER PRIMARY KEY AUTOINCREMENT,
+        song_id TEXT NOT NULL,
+        title TEXT NOT NULL,
+        artist TEXT NOT NULL,
+        album TEXT NOT NULL DEFAULT '',
+        played_at INTEGER NOT NULL
+      )
+    ''');
+  }
+
   // ---- Songs ----
   Future<List<Song>> getAllSongs() async {
     final db = await database;
@@ -126,6 +144,27 @@ class DatabaseService {
       'UPDATE songs SET play_count = play_count + 1 WHERE id = ?',
       [id],
     );
+  }
+
+  // ---- Play History (in-app player data) ----
+  Future<void> insertPlayHistory(PlayHistoryEntry entry) async {
+    final db = await database;
+    await db.insert('play_history', entry.toMap());
+  }
+
+  Future<List<PlayHistoryEntry>> getPlayHistory({int limit = 150}) async {
+    final db = await database;
+    final rows = await db.query(
+      'play_history',
+      orderBy: 'played_at DESC',
+      limit: limit,
+    );
+    return rows.map(PlayHistoryEntry.fromMap).toList();
+  }
+
+  Future<void> clearPlayHistory() async {
+    final db = await database;
+    await db.delete('play_history');
   }
 
   // ---- Playlists ----

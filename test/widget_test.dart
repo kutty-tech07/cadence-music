@@ -1,3 +1,4 @@
+import 'package:cadence_music/models/custom_source.dart';
 import 'package:cadence_music/models/detected_track.dart';
 import 'package:cadence_music/models/song.dart';
 import 'package:cadence_music/services/download_service.dart';
@@ -164,6 +165,38 @@ https://example.com/song2.mp3
       expect(restored.sourceApp, 'Spotify');
       expect(restored.playlistName, 'Chill');
       expect(restored.durationMs, 120000);
+    });
+  });
+
+  group('CustomSource & PlayHistoryEntry', () {
+    test('resolves {query} templates and round-trips JSON list', () {
+      const src = CustomSource(
+        id: 'c1',
+        name: 'My Site',
+        urlTemplate: 'https://example.com/search?q={query}',
+      );
+      expect(src.resolveUrl('A R Rahman - Roja'), 'https://example.com/search?q=A+R+Rahman+-+Roja');
+
+      final encoded = CustomSource.encodeList([src]);
+      final decoded = CustomSource.decodeList(encoded);
+      expect(decoded.length, 1);
+      expect(decoded.first.name, 'My Site');
+      expect(decoded.first.urlTemplate, src.urlTemplate);
+    });
+
+    test('PlayHistoryEntry round-trips SQLite map', () {
+      final entry = PlayHistoryEntry(
+        id: 5,
+        songId: 's1',
+        title: 'Midnight Drift',
+        artist: 'Cadence',
+        album: 'Study',
+        playedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+      );
+      final restored = PlayHistoryEntry.fromMap(entry.toMap());
+      expect(restored.songId, 's1');
+      expect(restored.title, 'Midnight Drift');
+      expect(restored.artist, 'Cadence');
     });
   });
 }

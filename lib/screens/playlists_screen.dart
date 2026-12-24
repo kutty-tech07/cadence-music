@@ -6,6 +6,7 @@ import '../providers/library_provider.dart';
 import '../services/audio_player_service.dart';
 import '../utils/formatters.dart';
 import '../widgets/cover_art.dart';
+import 'listening_history_screen.dart';
 
 class PlaylistsScreen extends StatelessWidget {
   const PlaylistsScreen({super.key});
@@ -110,6 +111,20 @@ class PlaylistsScreen extends StatelessWidget {
             count: recent.length,
             tint: cs.secondary,
             onTap: () => _openSmartPlaylist(context, 'Recently Added', recent),
+          ),
+          const SizedBox(height: 10),
+          _SmartCard(
+            icon: Icons.history_rounded,
+            title: 'Listening History',
+            count: lib.playHistory.length,
+            tint: cs.primary,
+            onTap: () {
+              Navigator.of(context).push(
+                MaterialPageRoute<void>(
+                  builder: (_) => const ListeningHistoryScreen(),
+                ),
+              );
+            },
           ),
 
           const SizedBox(height: 22),

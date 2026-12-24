@@ -2,7 +2,9 @@ import 'package:flutter/material.dart';
 import 'package:just_audio/just_audio.dart';
 import 'package:provider/provider.dart';
 
+import '../models/detected_track.dart';
 import '../models/song.dart';
+import '../providers/download_provider.dart';
 import '../providers/library_provider.dart';
 import '../services/audio_player_service.dart';
 import '../utils/formatters.dart';
@@ -12,6 +14,7 @@ import '../widgets/equalizer_sheet.dart';
 import '../widgets/queue_sheet.dart';
 import '../widgets/sleep_timer_sheet.dart';
 import '../widgets/song_editor_sheet.dart';
+import '../widgets/track_search_sheet.dart';
 
 class NowPlayingScreen extends StatefulWidget {
   const NowPlayingScreen({super.key});
@@ -357,6 +360,31 @@ class _NowPlayingScreenState extends State<NowPlayingScreen> {
                     onTap: () => SleepTimerSheet.show(context),
                   ),
                   _UtilButton(
+                    icon: Icons.travel_explore_rounded,
+                    label: 'Sites',
+                    active: false,
+                    onTap: () {
+                      final track = DetectedTrack(
+                        id: 'np_${liveSong.id}',
+                        title: liveSong.title,
+                        artist: liveSong.artist,
+                        album: liveSong.album,
+                        durationMs: liveSong.durationMs,
+                        sourceApp: 'Cadence Player',
+                        sourceUrl: liveSong.sourceUrl,
+                        detectedAt: DateTime.now(),
+                      );
+                      TrackSearchSheet.show(
+                        context,
+                        track: track,
+                        onUseInDownloads: (t, a, u) {
+                          context.read<DownloadProvider>().setPrefill(title: t, artist: a, url: u);
+                          Navigator.pop(context);
+                        },
+                      );
+                    },
+                  ),
+                  _UtilButton(
                     icon: Icons.queue_music_rounded,
                     label: 'Queue',
                     active: false,
@@ -474,7 +502,7 @@ class _UtilButton extends StatelessWidget {
       onTap: onTap,
       borderRadius: BorderRadius.circular(12),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 6),
         child: Column(
           mainAxisSize: MainAxisSize.min,
           children: [
