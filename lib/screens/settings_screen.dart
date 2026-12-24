@@ -159,7 +159,7 @@ class SettingsScreen extends StatelessWidget {
             child: ListTile(
               leading: const Icon(Icons.info_outline_rounded),
               title: const Text('Cadence Music'),
-              subtitle: const Text('v1.0.0 · Dual-storage Android audio player & downloader'),
+              subtitle: const Text('v1.1.0 · Dual-storage Android audio player, downloader & Track Radar'),
             ),
           ),
         ],

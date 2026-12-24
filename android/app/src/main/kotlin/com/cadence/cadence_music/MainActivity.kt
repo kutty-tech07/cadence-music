@@ -1,25 +1,68 @@
 package com.cadence.cadence_music
 
 import android.content.ContentValues
+import android.content.Intent
 import android.media.MediaScannerConnection
 import android.net.Uri
 import android.os.Build
+import android.os.Bundle
 import android.os.Environment
 import android.provider.MediaStore
+import android.provider.Settings
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodChannel
 import java.io.File
 import java.io.FileInputStream
 import java.io.FileOutputStream
 
 class MainActivity : AudioServiceActivity() {
-    private val channelName = "com.cadence.music/storage"
+    private val storageChannelName = "com.cadence.music/storage"
+    private val radarChannelName = "com.cadence.music/radar"
+    private val nowPlayingEventsName = "com.cadence.music/now_playing_events"
+    private val sharedTextEventsName = "com.cadence.music/shared_text_events"
+
+    private var pendingSharedText: String? = null
+    private var sharedTextSink: EventChannel.EventSink? = null
+    private var nowPlayingSink: EventChannel.EventSink? = null
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        extractSharedText(intent, emitLive = false)
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        extractSharedText(intent, emitLive = true)
+    }
+
+    private fun extractSharedText(intent: Intent?, emitLive: Boolean) {
+        if (intent?.action == Intent.ACTION_SEND && intent.type == "text/plain") {
+            val shared = intent.getStringExtra(Intent.EXTRA_TEXT)?.trim()
+            if (!shared.isNullOrEmpty()) {
+                if (emitLive && sharedTextSink != null) {
+                    sharedTextSink?.success(shared)
+                } else {
+                    pendingSharedText = shared
+                }
+            }
+        }
+    }
+
+    private fun isNotificationListenerEnabled(): Boolean {
+        val enabled = Settings.Secure.getString(contentResolver, "enabled_notification_listeners")
+            ?: return false
+        return enabled.split(":").any { it.contains(packageName) }
+    }
 
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
+        val messenger = flutterEngine.dartExecutor.binaryMessenger
 
-        MethodChannel(flutterEngine.dartExecutor.binaryMessenger, channelName)
+        // Storage bridge (MediaStore dual-storage)
+        MethodChannel(messenger, storageChannelName)
             .setMethodCallHandler { call, result ->
                 when (call.method) {
                     "getAndroidSdkInt" -> result.success(Build.VERSION.SDK_INT)
@@ -71,9 +114,8 @@ class MainActivity : AudioServiceActivity() {
                             return@setMethodCallHandler
                         }
                         try {
-                            val deleted = deleteAudioFromDevice(uriString)
-                            result.success(deleted)
-                        } catch (e: Exception) {
+                            result.success(deleteAudioFromDevice(uriString))
+                        } catch (_: Exception) {
                             result.success(false)
                         }
                     }
@@ -123,6 +165,90 @@ class MainActivity : AudioServiceActivity() {
                     else -> result.notImplemented()
                 }
             }
+
+        // Track Radar bridge (NotificationListener, Share Intent, external URL viewer)
+        MethodChannel(messenger, radarChannelName)
+            .setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "isNotificationListenerEnabled" -> result.success(isNotificationListenerEnabled())
+
+                    "openNotificationListenerSettings" -> {
+                        try {
+                            val i = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(i)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    "getCurrentExternalTrack" -> {
+                        MediaSessionListenerService.triggerRefresh()
+                        result.success(MediaSessionListenerService.latestTrack)
+                    }
+
+                    "getInitialSharedText" -> {
+                        val value = pendingSharedText
+                        pendingSharedText = null
+                        result.success(value)
+                    }
+
+                    "openExternalUrl" -> {
+                        val url = call.argument<String>("url")
+                        if (url.isNullOrBlank() || (!url.startsWith("https://") && !url.startsWith("http://"))) {
+                            result.success(false)
+                            return@setMethodCallHandler
+                        }
+                        try {
+                            val viewIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
+                                addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                            }
+                            startActivity(viewIntent)
+                            result.success(true)
+                        } catch (_: Exception) {
+                            result.success(false)
+                        }
+                    }
+
+                    else -> result.notImplemented()
+                }
+            }
+
+        EventChannel(messenger, nowPlayingEventsName).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    nowPlayingSink = events
+                    MediaSessionListenerService.onTrackDetected = { map ->
+                        runOnUiThread { nowPlayingSink?.success(map) }
+                    }
+                    MediaSessionListenerService.latestTrack?.let { events?.success(it) }
+                    MediaSessionListenerService.triggerRefresh()
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    nowPlayingSink = null
+                    MediaSessionListenerService.onTrackDetected = null
+                }
+            }
+        )
+
+        EventChannel(messenger, sharedTextEventsName).setStreamHandler(
+            object : EventChannel.StreamHandler {
+                override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                    sharedTextSink = events
+                    pendingSharedText?.let {
+                        events?.success(it)
+                        pendingSharedText = null
+                    }
+                }
+
+                override fun onCancel(arguments: Any?) {
+                    sharedTextSink = null
+                }
+            }
+        )
     }
 
     private fun saveAudioToDeviceMusic(

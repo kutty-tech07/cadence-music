@@ -88,6 +88,21 @@ class _DownloadsScreenState extends State<DownloadsScreen> {
   @override
   Widget build(BuildContext context) {
     final dl = context.watch<DownloadProvider>();
+    final prefill = dl.consumePrefill();
+    if (prefill != null) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (!mounted) return;
+        setState(() {
+          if (prefill.title.isNotEmpty) _titleCtrl.text = prefill.title;
+          if (prefill.artist.isNotEmpty && prefill.artist != 'Unknown Artist') {
+            _artistCtrl.text = prefill.artist;
+          }
+          if (prefill.url != null && prefill.url!.isNotEmpty) {
+            _urlCtrl.text = prefill.url!;
+          }
+        });
+      });
+    }
     final cs = Theme.of(context).colorScheme;
     final activeMode = _selectedMode ?? dl.defaultStorageMode;
 

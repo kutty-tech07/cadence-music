@@ -1,5 +1,7 @@
+import 'package:cadence_music/models/detected_track.dart';
 import 'package:cadence_music/models/song.dart';
 import 'package:cadence_music/services/download_service.dart';
+import 'package:cadence_music/services/track_radar_service.dart';
 import 'package:cadence_music/utils/formatters.dart';
 import 'package:cadence_music/utils/lrc_parser.dart';
 import 'package:flutter_test/flutter_test.dart';
@@ -102,6 +104,66 @@ void main() {
       expect(parsed.episodes.first.title, 'Episode 1');
       expect(parsed.episodes.first.audioUrl, 'https://example.com/ep1.mp3');
       expect(parsed.episodes.first.durationMs, 252000);
+    });
+  });
+
+  group('TrackRadarService parsers & links', () {
+    test('parses M3U playlist with EXTINF durations and HTTP stream URLs', () {
+      const m3u = '''#EXTM3U
+#EXTINF:215,Artist A - Song One
+https://example.com/song1.mp3
+#EXTINF:180,Song Two
+https://example.com/song2.mp3
+''';
+      final tracks = TrackRadarService.instance.parseM3uPlaylist(m3u, playlistName: 'Roadtrip');
+      expect(tracks.length, 2);
+      expect(tracks[0].artist, 'Artist A');
+      expect(tracks[0].title, 'Song One');
+      expect(tracks[0].durationMs, 215000);
+      expect(tracks[0].directAudioUrl, 'https://example.com/song1.mp3');
+      expect(tracks[1].title, 'Song Two');
+    });
+
+    test('parses Exportify-style CSV playlists', () {
+      const csv = '''Track Name,Artist Name(s),Album Name,Duration (ms)
+"Midnight City","M83","Hurry Up, We're Dreaming",243960
+"Sunroof","Nicky Youre, dazy","Sunroof",163025
+''';
+      final tracks = TrackRadarService.instance.parseCsvOrTextPlaylist(csv, playlistName: 'Favorites');
+      expect(tracks.length, 2);
+      expect(tracks[0].title, 'Midnight City');
+      expect(tracks[0].artist, 'M83');
+      expect(tracks[0].album, "Hurry Up, We're Dreaming");
+      expect(tracks[0].durationMs, 243960);
+      expect(tracks[1].artist, 'Nicky Youre, dazy');
+    });
+
+    test('builds search links for open-audio, store, and streaming sources', () {
+      final links = TrackRadarService.instance.buildSearchLinks(
+        title: 'Moonlight Sonata',
+        artist: 'Beethoven',
+      );
+      expect(links.length, greaterThanOrEqualTo(5));
+      expect(links.any((l) => l.url.contains('archive.org')), isTrue);
+      expect(links.any((l) => l.url.contains('bandcamp.com')), isTrue);
+    });
+
+    test('DetectedTrack round-trips SQLite map', () {
+      final t = DetectedTrack(
+        id: 'dt1',
+        title: 'Test Track',
+        artist: 'Test Artist',
+        album: 'Test Album',
+        durationMs: 120000,
+        sourceApp: 'Spotify',
+        playlistName: 'Chill',
+        detectedAt: DateTime.fromMillisecondsSinceEpoch(1700000000000),
+      );
+      final restored = DetectedTrack.fromMap(t.toMap());
+      expect(restored.title, 'Test Track');
+      expect(restored.sourceApp, 'Spotify');
+      expect(restored.playlistName, 'Chill');
+      expect(restored.durationMs, 120000);
     });
   });
 }

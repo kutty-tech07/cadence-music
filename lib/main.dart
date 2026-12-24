@@ -4,6 +4,7 @@ import 'package:provider/provider.dart';
 
 import 'providers/download_provider.dart';
 import 'providers/library_provider.dart';
+import 'providers/radar_provider.dart';
 import 'screens/home_shell.dart';
 import 'services/audio_player_service.dart';
 import 'theme/app_theme.dart';
@@ -21,6 +22,9 @@ Future<void> main() async {
   final libraryProvider = LibraryProvider();
   await libraryProvider.load();
 
+  final radarProvider = RadarProvider();
+  await radarProvider.init();
+
   final audioService = AudioPlayerService(
     onDurationLearned: libraryProvider.updateDurationIfNeeded,
     onSongStarted: libraryProvider.incrementPlayCount,
@@ -34,6 +38,7 @@ Future<void> main() async {
         ChangeNotifierProvider<LibraryProvider>.value(value: libraryProvider),
         ChangeNotifierProvider<AudioPlayerService>.value(value: audioService),
         ChangeNotifierProvider<DownloadProvider>.value(value: downloadProvider),
+        ChangeNotifierProvider<RadarProvider>.value(value: radarProvider),
       ],
       child: const CadenceApp(),
     ),

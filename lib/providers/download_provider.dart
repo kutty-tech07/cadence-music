@@ -35,6 +35,18 @@ class DownloadProvider extends ChangeNotifier {
   List<RssEpisode> _feedEpisodes = [];
   List<RssEpisode> get feedEpisodes => List.unmodifiable(_feedEpisodes);
 
+  ({String title, String artist, String? url})? _pendingPrefill;
+  ({String title, String artist, String? url})? consumePrefill() {
+    final val = _pendingPrefill;
+    _pendingPrefill = null;
+    return val;
+  }
+
+  void setPrefill({required String title, required String artist, String? url}) {
+    _pendingPrefill = (title: title, artist: artist, url: url);
+    notifyListeners();
+  }
+
   Future<void> _loadDefaultStorageMode() async {
     final prefs = await SharedPreferences.getInstance();
     _defaultStorageMode = StorageMode.fromDb(prefs.getString('default_storage_mode'));
