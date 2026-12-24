@@ -4,13 +4,10 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:permission_handler/permission_handler.dart';
 import 'package:provider/provider.dart';
-import 'package:uuid/uuid.dart';
 
-import '../models/detected_track.dart';
 import '../providers/download_provider.dart';
 import '../providers/radar_provider.dart';
 import '../services/track_radar_service.dart';
-import '../utils/formatters.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/track_search_sheet.dart';
 import 'downloads_screen.dart';
@@ -26,15 +23,13 @@ class HomeShell extends StatefulWidget {
   State<HomeShell> createState() => _HomeShellState();
 }
 
-class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
+class _HomeShellState extends State<HomeShell> {
   int _index = 0;
   StreamSubscription<String>? _shareSub;
-  static const _uuid = Uuid();
 
   @override
   void initState() {
     super.initState();
-    WidgetsBinding.instance.addObserver(this);
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _requestNotificationPermission();
       _initShareHandling();
@@ -43,16 +38,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
 
   @override
   void dispose() {
-    WidgetsBinding.instance.removeObserver(this);
     _shareSub?.cancel();
     super.dispose();
-  }
-
-  @override
-  void didChangeAppLifecycleState(AppLifecycleState state) {
-    if (state == AppLifecycleState.resumed && mounted) {
-      context.read<RadarProvider>().refreshPermissionAndTrack();
-    }
   }
 
   Future<void> _requestNotificationPermission() async {
@@ -92,39 +79,35 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
         return;
       }
 
-      if (lower.contains('spotify.com') ||
-          lower.contains('deezer.com') ||
-          lower.endsWith('.m3u') ||
-          lower.endsWith('.m3u8')) {
-        setState(() => _index = 2);
-        final res = await context.read<RadarProvider>().fetchLink(url);
-        if (res != null && mounted) {
+      setState(() => _index = 2);
+      final res = await context.read<RadarProvider>().fetchLinkOrQuery(url);
+      if (res != null && res.tracks.isNotEmpty && mounted) {
+        if (res.tracks.length == 1) {
+          TrackSearchSheet.show(
+            context,
+            track: res.tracks.first,
+            onUseInDownloads: _openDownloadsWithPrefill,
+            onCaptureFromBrowser: (u) => _handleSharedText(u),
+          );
+        } else {
           ScaffoldMessenger.of(context).showSnackBar(
-            SnackBar(content: Text('Fetched ${res.tracks.length} item(s) from ${res.sourceName}')),
+            SnackBar(content: Text('Fetched ${res.tracks.length} tracks from ${res.sourceName}')),
           );
         }
-        return;
       }
+      return;
     }
 
-    // Fallback: treat shared text as a song name to search in Track Radar
-    final parsed = Formatters.parseTrackName(raw.replaceAll(RegExp(r'https?://[^\s]+'), '').trim());
-    final track = DetectedTrack(
-      id: _uuid.v4(),
-      title: parsed.title,
-      artist: parsed.artist,
-      sourceApp: 'Shared Text',
-      sourceUrl: url,
-      detectedAt: DateTime.now(),
-    );
-    await context.read<RadarProvider>().addTrack(track);
-    if (!mounted) return;
     setState(() => _index = 2);
-    TrackSearchSheet.show(
-      context,
-      track: track,
-      onUseInDownloads: _openDownloadsWithPrefill,
-    );
+    final res = await context.read<RadarProvider>().fetchLinkOrQuery(raw);
+    if (res != null && res.tracks.isNotEmpty && mounted) {
+      TrackSearchSheet.show(
+        context,
+        track: res.tracks.first,
+        onUseInDownloads: _openDownloadsWithPrefill,
+        onCaptureFromBrowser: (u) => _handleSharedText(u),
+      );
+    }
   }
 
   void _openDownloadsWithPrefill(String title, String artist, String? url) {
@@ -166,8 +149,8 @@ class _HomeShellState extends State<HomeShell> with WidgetsBindingObserver {
                 label: 'Downloads',
               ),
               NavigationDestination(
-                icon: Icon(Icons.radar_outlined),
-                selectedIcon: Icon(Icons.radar_rounded),
+                icon: Icon(Icons.travel_explore_outlined),
+                selectedIcon: Icon(Icons.travel_explore_rounded),
                 label: 'Radar',
               ),
               NavigationDestination(

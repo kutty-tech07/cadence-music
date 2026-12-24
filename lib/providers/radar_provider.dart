@@ -1,24 +1,13 @@
-import 'dart:async';
-
 import 'package:flutter/foundation.dart';
-import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../models/detected_track.dart';
 import '../services/database_service.dart';
 import '../services/track_radar_service.dart';
+import '../utils/formatters.dart';
 
 class RadarProvider extends ChangeNotifier {
   static const _uuid = Uuid();
-
-  bool _listenerEnabled = false;
-  bool get listenerEnabled => _listenerEnabled;
-
-  bool _autoCapture = true;
-  bool get autoCapture => _autoCapture;
-
-  LiveExternalTrack? _liveTrack;
-  LiveExternalTrack? get liveTrack => _liveTrack;
 
   List<DetectedTrack> _history = [];
   List<DetectedTrack> get history => List.unmodifiable(_history);
@@ -32,91 +21,9 @@ class RadarProvider extends ChangeNotifier {
   String? _linkError;
   String? get linkError => _linkError;
 
-  StreamSubscription<LiveExternalTrack?>? _sub;
-
   Future<void> init() async {
-    final prefs = await SharedPreferences.getInstance();
-    _autoCapture = prefs.getBool('radar_auto_capture') ?? true;
     _history = await DatabaseService.instance.getAllDetectedTracks();
-    _listenerEnabled = await TrackRadarService.instance.isListenerEnabled();
-
-    _sub?.cancel();
-    _sub = TrackRadarService.instance.nowPlayingStream.listen((track) {
-      if (track == null) return;
-      _liveTrack = track;
-      if (_autoCapture && track.isPlaying) {
-        _recordLiveTrack(track);
-      }
-      notifyListeners();
-    });
-
-    if (_listenerEnabled) {
-      _liveTrack = await TrackRadarService.instance.getCurrentExternalTrack();
-    }
     notifyListeners();
-  }
-
-  Future<void> refreshPermissionAndTrack() async {
-    _listenerEnabled = await TrackRadarService.instance.isListenerEnabled();
-    if (_listenerEnabled) {
-      final current = await TrackRadarService.instance.getCurrentExternalTrack();
-      if (current != null) {
-        _liveTrack = current;
-        if (_autoCapture && current.isPlaying) {
-          await _recordLiveTrack(current);
-        }
-      }
-    }
-    notifyListeners();
-  }
-
-  Future<void> setAutoCapture(bool value) async {
-    _autoCapture = value;
-    final prefs = await SharedPreferences.getInstance();
-    await prefs.setBool('radar_auto_capture', value);
-    notifyListeners();
-  }
-
-  Future<void> _recordLiveTrack(LiveExternalTrack live) async {
-    // Avoid spamming duplicates when the same song emits play/pause updates.
-    final recentMatch = _history.any((item) =>
-        item.title.toLowerCase() == live.title.toLowerCase() &&
-        item.artist.toLowerCase() == live.artist.toLowerCase() &&
-        DateTime.now().difference(item.detectedAt).inMinutes < 10);
-    if (recentMatch) return;
-
-    final track = DetectedTrack(
-      id: _uuid.v4(),
-      title: live.title,
-      artist: live.artist,
-      album: live.album,
-      durationMs: live.durationMs,
-      sourceApp: live.sourceApp,
-      detectedAt: DateTime.now(),
-    );
-    await addTrack(track);
-  }
-
-  Future<DetectedTrack> saveCurrentLiveTrack() async {
-    final live = _liveTrack!;
-    final existing = _history
-        .where((e) =>
-            e.title.toLowerCase() == live.title.toLowerCase() &&
-            e.artist.toLowerCase() == live.artist.toLowerCase())
-        .firstOrNull;
-    if (existing != null) return existing;
-
-    final track = DetectedTrack(
-      id: _uuid.v4(),
-      title: live.title,
-      artist: live.artist,
-      album: live.album,
-      durationMs: live.durationMs,
-      sourceApp: live.sourceApp,
-      detectedAt: DateTime.now(),
-    );
-    await addTrack(track);
-    return track;
   }
 
   Future<void> addTrack(DetectedTrack track) async {
@@ -157,13 +64,40 @@ class RadarProvider extends ChangeNotifier {
     notifyListeners();
   }
 
-  Future<ExternalPlaylistResult?> fetchLink(String url) async {
+  /// Accepts either a link (Spotify/YouTube/SoundCloud/Deezer/M3U/audio) OR a plain song name.
+  Future<ExternalPlaylistResult?> fetchLinkOrQuery(String rawInput) async {
+    final trimmed = rawInput.trim();
+    if (trimmed.isEmpty) return null;
+
     _linkError = null;
     _isFetchingLink = true;
     notifyListeners();
 
+    final looksLikeUrl = trimmed.startsWith('http://') || trimmed.startsWith('https://');
+    if (!looksLikeUrl) {
+      final parsed = Formatters.parseTrackName(trimmed);
+      final track = DetectedTrack(
+        id: _uuid.v4(),
+        title: parsed.title,
+        artist: parsed.artist,
+        sourceApp: 'Search',
+        detectedAt: DateTime.now(),
+      );
+      await addTrack(track);
+      final result = ExternalPlaylistResult(
+        title: track.title,
+        sourceName: 'Search Query',
+        sourceUrl: '',
+        tracks: [track],
+      );
+      _lastPlaylist = result;
+      _isFetchingLink = false;
+      notifyListeners();
+      return result;
+    }
+
     try {
-      final result = await TrackRadarService.instance.fetchPlaylistOrTrackLink(url);
+      final result = await TrackRadarService.instance.fetchPlaylistOrTrackLink(trimmed);
       _lastPlaylist = result;
       if (result.tracks.isNotEmpty) {
         await addTracks(result.tracks);
@@ -186,11 +120,5 @@ class RadarProvider extends ChangeNotifier {
     _lastPlaylist = null;
     _linkError = null;
     notifyListeners();
-  }
-
-  @override
-  void dispose() {
-    _sub?.cancel();
-    super.dispose();
   }
 }

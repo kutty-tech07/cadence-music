@@ -5,6 +5,7 @@ import 'package:provider/provider.dart';
 import '../models/detected_track.dart';
 import '../providers/download_provider.dart';
 import '../providers/radar_provider.dart';
+import '../screens/in_app_browser_screen.dart';
 import '../services/track_radar_service.dart';
 import '../utils/formatters.dart';
 
@@ -13,29 +14,33 @@ class TrackSearchSheet extends StatefulWidget {
     super.key,
     required this.track,
     required this.onUseInDownloads,
+    this.onCaptureFromBrowser,
     this.scrollController,
   });
 
   final DetectedTrack track;
   final void Function(String title, String artist, String? url) onUseInDownloads;
+  final void Function(String url)? onCaptureFromBrowser;
   final ScrollController? scrollController;
 
   static Future<void> show(
     BuildContext context, {
     required DetectedTrack track,
     required void Function(String title, String artist, String? url) onUseInDownloads,
+    void Function(String url)? onCaptureFromBrowser,
   }) {
     return showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       builder: (_) => DraggableScrollableSheet(
         expand: false,
-        initialChildSize: 0.78,
+        initialChildSize: 0.80,
         minChildSize: 0.45,
         maxChildSize: 0.94,
         builder: (_, controller) => TrackSearchSheet(
           track: track,
           onUseInDownloads: onUseInDownloads,
+          onCaptureFromBrowser: onCaptureFromBrowser,
           scrollController: controller,
         ),
       ),
@@ -72,7 +77,7 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
         _archiveResults = hits;
         _loading = false;
       });
-    } catch (e) {
+    } catch (_) {
       if (!mounted) return;
       setState(() {
         _error = 'Open-audio search unavailable right now.';
@@ -85,6 +90,16 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
     Clipboard.setData(ClipboardData(text: text));
     ScaffoldMessenger.of(context).showSnackBar(
       SnackBar(content: Text('Copied $label')),
+    );
+  }
+
+  void _openInAppBrowser(String url, String title) {
+    Navigator.pop(context);
+    InAppBrowserScreen.open(
+      context,
+      url: url,
+      title: title,
+      onCaptureLink: widget.onCaptureFromBrowser,
     );
   }
 
@@ -143,7 +158,7 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                         style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w700),
                       ),
                       Text(
-                        '${widget.track.artist}${widget.track.sourceApp.isNotEmpty ? ' · from ${widget.track.sourceApp}' : ''}',
+                        '${widget.track.artist}${widget.track.sourceApp.isNotEmpty ? ' · ${widget.track.sourceApp}' : ''}',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -168,7 +183,6 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
               controller: widget.scrollController,
               padding: const EdgeInsets.fromLTRB(16, 14, 16, 24),
               children: [
-                // If track came from M3U with a direct audio URL
                 if (widget.track.directAudioUrl != null &&
                     widget.track.directAudioUrl!.isNotEmpty) ...[
                   Card(
@@ -183,7 +197,7 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
                                 const Text(
-                                  'Direct Stream / File Link Found',
+                                  'Direct Audio Link Ready',
                                   style: TextStyle(fontSize: 13, fontWeight: FontWeight.w700),
                                 ),
                                 Text(
@@ -207,24 +221,33 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 14),
+                  const SizedBox(height: 12),
                 ],
 
-                // Quick pre-fill into Downloads tab
-                SizedBox(
-                  width: double.infinity,
-                  child: OutlinedButton.icon(
-                    onPressed: () {
-                      Navigator.pop(context);
-                      widget.onUseInDownloads(
-                        widget.track.title,
-                        widget.track.artist,
-                        widget.track.directAudioUrl,
-                      );
-                    },
-                    icon: const Icon(Icons.download_for_offline_outlined, size: 18),
-                    label: const Text('Paste Custom Direct URL with This Track Info'),
-                  ),
+                // Quick actions: Original source link + Downloads pre-fill
+                Wrap(
+                  spacing: 8,
+                  runSpacing: 8,
+                  children: [
+                    if (widget.track.sourceUrl != null && widget.track.sourceUrl!.startsWith('http'))
+                      FilledButton.tonalIcon(
+                        onPressed: () => _openInAppBrowser(widget.track.sourceUrl!, widget.track.title),
+                        icon: const Icon(Icons.public_rounded, size: 17),
+                        label: const Text('Open Original Link'),
+                      ),
+                    OutlinedButton.icon(
+                      onPressed: () {
+                        Navigator.pop(context);
+                        widget.onUseInDownloads(
+                          widget.track.title,
+                          widget.track.artist,
+                          widget.track.directAudioUrl,
+                        );
+                      },
+                      icon: const Icon(Icons.download_for_offline_outlined, size: 17),
+                      label: const Text('Use in Downloads'),
+                    ),
+                  ],
                 ),
 
                 const SizedBox(height: 18),
@@ -232,7 +255,7 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                   children: [
                     const Expanded(
                       child: Text(
-                        'Open-Audio Matches (Internet Archive)',
+                        'Direct Open-Audio Downloads (Internet Archive)',
                         style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                       ),
                     ),
@@ -245,14 +268,14 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                   ],
                 ),
                 Text(
-                  'Public-domain & Creative Commons recordings you can download directly.',
+                  'Public-domain & Creative Commons audio files saved to both App + Device storage.',
                   style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.6)),
                 ),
                 const SizedBox(height: 10),
 
                 if (_loading)
                   const Padding(
-                    padding: EdgeInsets.symmetric(vertical: 22),
+                    padding: EdgeInsets.symmetric(vertical: 20),
                     child: Center(child: CircularProgressIndicator()),
                   )
                 else if (_error != null)
@@ -266,7 +289,7 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                       border: Border.all(color: cs.outline),
                     ),
                     child: Text(
-                      'No direct open-audio match found on Internet Archive for this exact title. Use the links below to find official sources or DRM-free stores.',
+                      'No direct open-audio file matched on Internet Archive. Tap any site below to open it right inside Cadence’s built-in browser.',
                       style: TextStyle(fontSize: 12, color: cs.onSurface.withValues(alpha: 0.7)),
                     ),
                   )
@@ -323,11 +346,9 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                                     style: OutlinedButton.styleFrom(
                                       visualDensity: VisualDensity.compact,
                                     ),
-                                    onPressed: () => TrackRadarService.instance.openExternalUrl(
-                                      hit.pageUrl,
-                                    ),
-                                    icon: const Icon(Icons.open_in_new_rounded, size: 15),
-                                    label: const Text('Open Page'),
+                                    onPressed: () => _openInAppBrowser(hit.pageUrl, hit.title),
+                                    icon: const Icon(Icons.public_rounded, size: 15),
+                                    label: const Text('Open in App'),
                                   ),
                                   TextButton.icon(
                                     style: TextButton.styleFrom(
@@ -338,7 +359,7 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                                       'link',
                                     ),
                                     icon: const Icon(Icons.copy_rounded, size: 15),
-                                    label: const Text('Copy Link'),
+                                    label: const Text('Copy'),
                                   ),
                                 ],
                               ),
@@ -351,7 +372,7 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
 
                 const SizedBox(height: 18),
                 const Text(
-                  'Search & Official Links',
+                  'Sites & Search Links (Built-in Browser)',
                   style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
                 ),
                 const SizedBox(height: 8),
@@ -362,6 +383,7 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                         if (i > 0) const Divider(height: 1),
                         ListTile(
                           dense: true,
+                          onTap: () => _openInAppBrowser(links[i].url, links[i].label),
                           leading: Icon(
                             links[i].kind == 'open_audio'
                                 ? Icons.library_music_outlined
@@ -391,7 +413,7 @@ class _TrackSearchSheetState extends State<TrackSearchSheet> {
                               ),
                               IconButton(
                                 icon: const Icon(Icons.open_in_new_rounded, size: 18),
-                                tooltip: 'Open in browser',
+                                tooltip: 'Open externally',
                                 onPressed: () => TrackRadarService.instance.openExternalUrl(
                                   links[i].url,
                                 ),

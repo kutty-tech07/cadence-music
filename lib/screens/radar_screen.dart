@@ -10,6 +10,7 @@ import '../providers/radar_provider.dart';
 import '../services/track_radar_service.dart';
 import '../utils/formatters.dart';
 import '../widgets/track_search_sheet.dart';
+import 'in_app_browser_screen.dart';
 
 class RadarScreen extends StatefulWidget {
   const RadarScreen({
@@ -40,22 +41,26 @@ class _RadarScreenState extends State<RadarScreen> {
     }
   }
 
-  Future<void> _fetchLink() async {
-    final raw = _linkCtrl.text.trim();
+  Future<void> _submitInput([String? overrideUrl]) async {
+    final raw = (overrideUrl ?? _linkCtrl.text).trim();
     if (raw.isEmpty) return;
     FocusScope.of(context).unfocus();
     final radar = context.read<RadarProvider>();
-    final res = await radar.fetchLink(raw);
+    final res = await radar.fetchLinkOrQuery(raw);
     if (!mounted) return;
     if (res != null) {
-      _linkCtrl.clear();
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text(
-            'Loaded ${res.tracks.length} item${res.tracks.length == 1 ? '' : 's'} from ${res.sourceName}',
+      if (overrideUrl == null) _linkCtrl.clear();
+      if (res.tracks.length == 1) {
+        _openSearchForTrack(res.tracks.first);
+      } else {
+        ScaffoldMessenger.of(context).showSnackBar(
+          SnackBar(
+            content: Text(
+              'Loaded ${res.tracks.length} tracks from ${res.sourceName}',
+            ),
           ),
-        ),
-      );
+        );
+      }
     }
   }
 
@@ -99,11 +104,21 @@ class _RadarScreenState extends State<RadarScreen> {
     }
   }
 
+  void _openBrowser(String url, {String? title}) {
+    InAppBrowserScreen.open(
+      context,
+      url: url,
+      title: title,
+      onCaptureLink: (capturedUrl) => _submitInput(capturedUrl),
+    );
+  }
+
   void _openSearchForTrack(DetectedTrack track) {
     TrackSearchSheet.show(
       context,
       track: track,
       onUseInDownloads: widget.onUseInDownloads,
+      onCaptureFromBrowser: (capturedUrl) => _submitInput(capturedUrl),
     );
   }
 
@@ -111,7 +126,6 @@ class _RadarScreenState extends State<RadarScreen> {
   Widget build(BuildContext context) {
     final radar = context.watch<RadarProvider>();
     final cs = Theme.of(context).colorScheme;
-    final live = radar.liveTrack;
 
     final list = _playlistOnly
         ? radar.history.where((t) => t.playlistName != null && t.playlistName!.isNotEmpty).toList()
@@ -119,8 +133,13 @@ class _RadarScreenState extends State<RadarScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Track Radar'),
+        title: const Text('Radar & Browser'),
         actions: [
+          IconButton(
+            onPressed: () => _openBrowser('https://www.google.com', title: 'Browser'),
+            icon: const Icon(Icons.public_rounded),
+            tooltip: 'Open built-in browser',
+          ),
           IconButton(
             onPressed: _importPlaylistFile,
             icon: const Icon(Icons.upload_file_rounded),
@@ -140,141 +159,7 @@ class _RadarScreenState extends State<RadarScreen> {
       body: ListView(
         padding: const EdgeInsets.fromLTRB(16, 6, 16, 100),
         children: [
-          // Live Now-Playing Detector Card
-          Card(
-            child: Padding(
-              padding: const EdgeInsets.all(16),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                children: [
-                  Row(
-                    children: [
-                      Icon(
-                        radar.listenerEnabled
-                            ? Icons.radar_rounded
-                            : Icons.notifications_off_outlined,
-                        color: radar.listenerEnabled ? cs.secondary : cs.primary,
-                        size: 22,
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Text(
-                          radar.listenerEnabled
-                              ? 'Now-Playing Detector Active'
-                              : 'Enable Now-Playing Detector',
-                          style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-                        ),
-                      ),
-                      if (radar.listenerEnabled)
-                        Switch(
-                          value: radar.autoCapture,
-                          onChanged: radar.setAutoCapture,
-                        ),
-                    ],
-                  ),
-                  const SizedBox(height: 6),
-                  if (!radar.listenerEnabled) ...[
-                    Text(
-                      'Grant Notification Access so Cadence can detect the song title, artist, and album playing in Spotify, YouTube Music, Apple Music, JioSaavn, VLC, and more. Everything stays on your device.',
-                      style: TextStyle(
-                        fontSize: 12,
-                        color: cs.onSurface.withValues(alpha: 0.7),
-                      ),
-                    ),
-                    const SizedBox(height: 12),
-                    FilledButton.icon(
-                      onPressed: () => TrackRadarService.instance.openListenerSettings(),
-                      icon: const Icon(Icons.settings_outlined, size: 18),
-                      label: const Text('Enable Notification Access'),
-                    ),
-                  ] else if (live != null) ...[
-                    Container(
-                      margin: const EdgeInsets.only(top: 6),
-                      padding: const EdgeInsets.all(12),
-                      decoration: BoxDecoration(
-                        color: cs.surfaceContainerLowest,
-                        borderRadius: BorderRadius.circular(12),
-                        border: Border.all(color: cs.outline),
-                      ),
-                      child: Row(
-                        children: [
-                          Container(
-                            width: 42,
-                            height: 42,
-                            decoration: BoxDecoration(
-                              color: cs.secondary.withValues(alpha: 0.16),
-                              borderRadius: BorderRadius.circular(10),
-                            ),
-                            child: Icon(
-                              live.isPlaying ? Icons.graphic_eq_rounded : Icons.pause_rounded,
-                              color: cs.secondary,
-                            ),
-                          ),
-                          const SizedBox(width: 12),
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  live.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                                Text(
-                                  '${live.artist} · ${live.sourceApp}',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 12,
-                                    color: cs.onSurface.withValues(alpha: 0.65),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          FilledButton.tonal(
-                            onPressed: () async {
-                              final saved = await radar.saveCurrentLiveTrack();
-                              if (!mounted) return;
-                              _openSearchForTrack(saved);
-                            },
-                            child: const Text('Find'),
-                          ),
-                        ],
-                      ),
-                    ),
-                  ] else ...[
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Text(
-                            'Auto-save is ${radar.autoCapture ? 'on' : 'off'}. Play a song in Spotify or any player to capture it here.',
-                            style: TextStyle(
-                              fontSize: 12,
-                              color: cs.onSurface.withValues(alpha: 0.65),
-                            ),
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: radar.refreshPermissionAndTrack,
-                          icon: const Icon(Icons.refresh_rounded, size: 19),
-                          tooltip: 'Check now playing',
-                        ),
-                      ],
-                    ),
-                  ],
-                ],
-              ),
-            ),
-          ),
-
-          const SizedBox(height: 14),
-
-          // Fetch Playlist / Track Link Card
+          // Song Link / Playlist / Name Fetcher Card
           Card(
             child: Padding(
               padding: const EdgeInsets.all(16),
@@ -282,24 +167,25 @@ class _RadarScreenState extends State<RadarScreen> {
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
                   const Text(
-                    'Fetch Track or Playlist Link',
-                    style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                    'Find Song Sites & Download Links',
+                    style: TextStyle(fontSize: 16, fontWeight: FontWeight.w700),
                   ),
                   const SizedBox(height: 4),
                   Text(
-                    'Paste a Deezer playlist/album/track link, Spotify link, or M3U/M3U8 playlist URL — or import a CSV/TXT tracklist.',
+                    'Paste a Spotify, YouTube / YouTube Music, SoundCloud, Deezer, or M3U link — or just type a song name. Cadence fetches details, searches open-audio downloads, and shows site links.',
                     style: TextStyle(
                       fontSize: 12,
                       color: cs.onSurface.withValues(alpha: 0.65),
                     ),
                   ),
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 12),
                   TextField(
                     controller: _linkCtrl,
-                    keyboardType: TextInputType.url,
+                    textInputAction: TextInputAction.search,
+                    onSubmitted: (_) => _submitInput(),
                     decoration: InputDecoration(
-                      hintText: 'https://open.spotify.com/... or deezer.com/playlist/...',
-                      prefixIcon: const Icon(Icons.playlist_add_check_rounded),
+                      hintText: 'Paste song/playlist link or type "Artist - Song"',
+                      prefixIcon: const Icon(Icons.link_rounded),
                       suffixIcon: IconButton(
                         onPressed: _pasteLink,
                         icon: const Icon(Icons.content_paste_rounded, size: 19),
@@ -333,7 +219,7 @@ class _RadarScreenState extends State<RadarScreen> {
                     children: [
                       Expanded(
                         child: FilledButton.icon(
-                          onPressed: radar.isFetchingLink ? null : _fetchLink,
+                          onPressed: radar.isFetchingLink ? null : () => _submitInput(),
                           icon: radar.isFetchingLink
                               ? const SizedBox(
                                   width: 16,
@@ -341,7 +227,7 @@ class _RadarScreenState extends State<RadarScreen> {
                                   child: CircularProgressIndicator(strokeWidth: 2),
                                 )
                               : const Icon(Icons.travel_explore_rounded, size: 18),
-                          label: Text(radar.isFetchingLink ? 'Fetching...' : 'Fetch Details'),
+                          label: Text(radar.isFetchingLink ? 'Searching...' : 'Fetch Links'),
                         ),
                       ),
                       const SizedBox(width: 10),
@@ -357,6 +243,75 @@ class _RadarScreenState extends State<RadarScreen> {
             ),
           ),
 
+          const SizedBox(height: 14),
+
+          // Built-in Browser Quick Launch Card (Combined Spotify Web + Audio Sites)
+          Card(
+            child: Padding(
+              padding: const EdgeInsets.all(16),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Row(
+                    children: [
+                      Icon(Icons.public_rounded, color: cs.secondary, size: 20),
+                      const SizedBox(width: 8),
+                      const Expanded(
+                        child: Text(
+                          'Built-in Browser',
+                          style: TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
+                        ),
+                      ),
+                      TextButton(
+                        onPressed: () => _openBrowser('https://www.google.com', title: 'Browser'),
+                        child: const Text('Open'),
+                      ),
+                    ],
+                  ),
+                  Text(
+                    'Browse Spotify Web, music sites, and open-audio archives inside Cadence. Any direct audio link (.mp3/.m4a/.flac/.ogg) you tap gets offered for dual-storage download automatically.',
+                    style: TextStyle(
+                      fontSize: 12,
+                      color: cs.onSurface.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Wrap(
+                    spacing: 8,
+                    runSpacing: 8,
+                    children: [
+                      ActionChip(
+                        avatar: const Icon(Icons.library_music_outlined, size: 16),
+                        label: const Text('Spotify Web'),
+                        onPressed: () => _openBrowser('https://open.spotify.com', title: 'Spotify Web'),
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.headphones_outlined, size: 16),
+                        label: const Text('Internet Archive'),
+                        onPressed: () => _openBrowser('https://archive.org/details/audio', title: 'Internet Archive'),
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.album_outlined, size: 16),
+                        label: const Text('Jamendo'),
+                        onPressed: () => _openBrowser('https://www.jamendo.com', title: 'Jamendo'),
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.shopping_bag_outlined, size: 16),
+                        label: const Text('Bandcamp'),
+                        onPressed: () => _openBrowser('https://bandcamp.com', title: 'Bandcamp'),
+                      ),
+                      ActionChip(
+                        avatar: const Icon(Icons.play_circle_outline_rounded, size: 16),
+                        label: const Text('YouTube Music'),
+                        onPressed: () => _openBrowser('https://music.youtube.com', title: 'YouTube Music'),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+          ),
+
           const SizedBox(height: 18),
 
           // History Header
@@ -364,7 +319,7 @@ class _RadarScreenState extends State<RadarScreen> {
             children: [
               Expanded(
                 child: Text(
-                  'Detected & Imported (${list.length})',
+                  'Fetched & Saved Tracks (${list.length})',
                   style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
                 ),
               ),
@@ -386,7 +341,7 @@ class _RadarScreenState extends State<RadarScreen> {
                 border: Border.all(color: cs.outline),
               ),
               child: Text(
-                'No tracks captured yet. Play a song in another app, share a link to Cadence, or import a playlist above.',
+                'Paste a song or playlist link above, share a link from Spotify, or open the built-in browser to find audio sites.',
                 textAlign: TextAlign.center,
                 style: TextStyle(fontSize: 13, color: cs.onSurface.withValues(alpha: 0.65)),
               ),
@@ -409,7 +364,7 @@ class _RadarScreenState extends State<RadarScreen> {
                       child: Icon(
                         track.isDownloaded
                             ? Icons.check_circle_outline_rounded
-                            : Icons.search_rounded,
+                            : Icons.travel_explore_rounded,
                         color: track.isDownloaded ? cs.secondary : cs.primary,
                       ),
                     ),
@@ -437,8 +392,8 @@ class _RadarScreenState extends State<RadarScreen> {
                       children: [
                         IconButton(
                           onPressed: () => _openSearchForTrack(track),
-                          icon: const Icon(Icons.travel_explore_rounded, size: 20),
-                          tooltip: 'Search links & downloads',
+                          icon: const Icon(Icons.open_in_browser_rounded, size: 20),
+                          tooltip: 'Show sites & download links',
                         ),
                         IconButton(
                           onPressed: () => radar.deleteTrack(track.id),

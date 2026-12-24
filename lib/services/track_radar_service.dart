@@ -14,18 +14,9 @@ class TrackRadarService {
   static final TrackRadarService instance = TrackRadarService._();
 
   static const _methodChannel = MethodChannel('com.cadence.music/radar');
-  static const _nowPlayingEvents = EventChannel('com.cadence.music/now_playing_events');
   static const _sharedTextEvents = EventChannel('com.cadence.music/shared_text_events');
-  static const _userAgent = 'CadenceMusic/1.1 (Android; TrackRadar)';
+  static const _userAgent = 'CadenceMusic/1.2 (Android; TrackRadar)';
   static const _uuid = Uuid();
-
-  Stream<LiveExternalTrack?> get nowPlayingStream {
-    if (!Platform.isAndroid) return const Stream.empty();
-    return _nowPlayingEvents
-        .receiveBroadcastStream()
-        .map(LiveExternalTrack.fromDynamic)
-        .handleError((_) {});
-  }
 
   Stream<String> get sharedTextStream {
     if (!Platform.isAndroid) return const Stream.empty();
@@ -34,32 +25,6 @@ class TrackRadarService {
         .where((e) => e is String && e.trim().isNotEmpty)
         .map((e) => (e as String).trim())
         .handleError((_) {});
-  }
-
-  Future<bool> isListenerEnabled() async {
-    if (!Platform.isAndroid) return false;
-    try {
-      return await _methodChannel.invokeMethod<bool>('isNotificationListenerEnabled') ?? false;
-    } catch (_) {
-      return false;
-    }
-  }
-
-  Future<void> openListenerSettings() async {
-    if (!Platform.isAndroid) return;
-    try {
-      await _methodChannel.invokeMethod<bool>('openNotificationListenerSettings');
-    } catch (_) {}
-  }
-
-  Future<LiveExternalTrack?> getCurrentExternalTrack() async {
-    if (!Platform.isAndroid) return null;
-    try {
-      final raw = await _methodChannel.invokeMethod<dynamic>('getCurrentExternalTrack');
-      return LiveExternalTrack.fromDynamic(raw);
-    } catch (_) {
-      return null;
-    }
   }
 
   Future<String?> getInitialSharedText() async {
@@ -114,7 +79,7 @@ class TrackRadarService {
     final docs = ((jsonMap['response'] as Map<String, dynamic>?)?['docs'] as List?) ?? const [];
     final results = <OnlineAudioResult>[];
 
-    for (final rawDoc in docs.take(5)) {
+    for (final rawDoc in docs.take(6)) {
       final doc = rawDoc as Map<String, dynamic>;
       final identifier = (doc['identifier'] as String?)?.trim();
       if (identifier == null || identifier.isEmpty) continue;
@@ -123,7 +88,6 @@ class TrackRadarService {
       final docCreator = _extractStringOrFirst(doc['creator']) ?? 'Internet Archive';
       final pageUrl = 'https://archive.org/details/$identifier';
 
-      // Probe downloadable audio files inside the item
       OnlineAudioResult? fileHit;
       try {
         final metaUri = Uri.https('archive.org', '/metadata/$identifier/files');
@@ -146,7 +110,6 @@ class TrackRadarService {
             if (best == null) {
               best = f;
             } else {
-              // Prefer MP3 for broad compatibility across Android players
               final bestName = ((best['name'] as String?) ?? '').toLowerCase();
               if (!bestName.endsWith('.mp3') && lower.endsWith('.mp3')) {
                 best = f;
@@ -189,7 +152,7 @@ class TrackRadarService {
     return results;
   }
 
-  /// Builds clean, shareable web/store/open-audio search links for any track.
+  /// Builds curated site & search links for opening in the built-in browser or externally.
   List<SearchLinkItem> buildSearchLinks({
     required String title,
     String artist = '',
@@ -201,56 +164,57 @@ class TrackRadarService {
     return [
       SearchLinkItem(
         label: 'Internet Archive Audio',
-        subtitle: 'Public-domain & Creative Commons MP3/FLAC',
+        subtitle: 'Public-domain & Creative Commons MP3/FLAC downloads',
         url: 'https://archive.org/search?query=$enc&and%5B%5D=mediatype%3A%22audio%22',
         kind: 'open_audio',
       ),
       SearchLinkItem(
-        label: 'Bandcamp',
-        subtitle: 'Support artists & buy DRM-free downloads',
-        url: 'https://bandcamp.com/search?q=$enc&item_type=t',
-        kind: 'store',
-      ),
-      SearchLinkItem(
         label: 'Jamendo Music',
-        subtitle: 'Free & Creative Commons licensed tracks',
+        subtitle: 'Free & Creative Commons licensed music downloads',
         url: 'https://www.jamendo.com/search?qs=q%3D$enc',
         kind: 'open_audio',
       ),
       SearchLinkItem(
-        label: 'YouTube Music',
-        subtitle: 'Open official track or live session',
-        url: 'https://music.youtube.com/search?q=$enc',
-        kind: 'stream',
+        label: 'Bandcamp',
+        subtitle: 'Artist pages & DRM-free downloads',
+        url: 'https://bandcamp.com/search?q=$enc&item_type=t',
+        kind: 'store',
       ),
       SearchLinkItem(
-        label: 'Spotify',
-        subtitle: 'View track, album & artist page',
+        label: 'Spotify Web',
+        subtitle: 'Open song or playlist in built-in browser',
         url: 'https://open.spotify.com/search/$enc',
         kind: 'stream',
       ),
       SearchLinkItem(
-        label: 'Web Search',
-        subtitle: 'Find official download or license links',
-        url: 'https://www.google.com/search?q=${Uri.encodeQueryComponent('$q official download')}',
+        label: 'YouTube Music',
+        subtitle: 'Open official track or live performance',
+        url: 'https://music.youtube.com/search?q=$enc',
+        kind: 'stream',
+      ),
+      SearchLinkItem(
+        label: 'Web Search (Download Sites)',
+        subtitle: 'Search the web for official download links',
+        url: 'https://www.google.com/search?q=${Uri.encodeQueryComponent('$q mp3 download official')}',
         kind: 'web',
       ),
     ];
   }
 
   // =========================================================================
-  // External Track & Playlist Link Fetcher (Deezer / Spotify oEmbed / M3U)
+  // External Track & Playlist Link Fetcher
+  // (Deezer / Spotify oEmbed / YouTube oEmbed / SoundCloud oEmbed / M3U)
   // =========================================================================
   Future<ExternalPlaylistResult> fetchPlaylistOrTrackLink(String rawUrl) async {
     final uri = Uri.tryParse(rawUrl.trim());
     if (uri == null || !uri.hasScheme || (uri.scheme != 'http' && uri.scheme != 'https')) {
-      throw const FormatException('Please enter a valid http:// or https:// playlist or track link.');
+      throw const FormatException('Please enter a valid http:// or https:// song or playlist link.');
     }
 
     final host = uri.host.toLowerCase();
     final path = uri.path.toLowerCase();
 
-    // 1. Deezer public playlist / album / track API (official unauthenticated JSON)
+    // 1. Deezer public playlist / album / track API
     if (host.contains('deezer.com')) {
       return _fetchDeezerLink(uri);
     }
@@ -260,7 +224,17 @@ class TrackRadarService {
       return _fetchSpotifyOEmbed(rawUrl.trim());
     }
 
-    // 3. M3U / M3U8 playlist file URL
+    // 3. YouTube / YouTube Music public oEmbed API
+    if (host.contains('youtube.com') || host.contains('youtu.be')) {
+      return _fetchYouTubeOEmbed(rawUrl.trim());
+    }
+
+    // 4. SoundCloud public oEmbed API
+    if (host.contains('soundcloud.com')) {
+      return _fetchSoundCloudOEmbed(rawUrl.trim());
+    }
+
+    // 5. M3U / M3U8 playlist file URL
     if (path.endsWith('.m3u') || path.endsWith('.m3u8')) {
       final resp = await http
           .get(uri, headers: {'User-Agent': _userAgent})
@@ -283,8 +257,30 @@ class TrackRadarService {
       );
     }
 
+    // 6. Direct audio file link pasted into Radar
+    if (RegExp(r'\.(mp3|m4a|wav|flac|ogg|opus|aac|webm)$').hasMatch(path)) {
+      final fileName = uri.pathSegments.isNotEmpty ? Uri.decodeComponent(uri.pathSegments.last) : 'Audio Track';
+      final parsed = Formatters.parseTrackName(fileName);
+      final track = DetectedTrack(
+        id: _uuid.v4(),
+        title: parsed.title,
+        artist: parsed.artist,
+        sourceApp: 'Direct Link',
+        sourceUrl: rawUrl.trim(),
+        directAudioUrl: rawUrl.trim(),
+        detectedAt: DateTime.now(),
+      );
+      return ExternalPlaylistResult(
+        title: track.title,
+        sourceName: 'Direct Audio URL',
+        sourceUrl: rawUrl.trim(),
+        tracks: [track],
+        note: 'Direct audio file detected — tap the track to download it directly to both App and Device storage.',
+      );
+    }
+
     throw const FormatException(
-      'Supported links: Spotify track/playlist URLs, Deezer playlist/album/track URLs, and M3U/M3U8 playlists. For RSS podcasts or direct MP3/M4A links, use the Downloads tab.',
+      'Supported links: Spotify, YouTube / YouTube Music, SoundCloud, Deezer, M3U/M3U8, or direct audio URLs (.mp3, .m4a, .wav, .flac, .ogg). You can also type a song name or open any site in the built-in browser!',
     );
   }
 
@@ -363,7 +359,7 @@ class TrackRadarService {
       sourceUrl: uri.toString(),
       thumbnailUrl: plCover,
       tracks: tracks,
-      note: 'Fetched ${tracks.length} tracks. Tap any track to search open-audio downloads or official links.',
+      note: 'Fetched ${tracks.length} tracks. Tap any track to browse sites or search open-audio downloads.',
     );
   }
 
@@ -400,8 +396,75 @@ class TrackRadarService {
       thumbnailUrl: thumb,
       tracks: [track],
       note: isPlaylist
-          ? 'Spotify restricts full playlist tracklists to authenticated apps. Export your playlist as CSV/TXT (or play songs in Spotify with Notification Access enabled) and Cadence will capture every track automatically.'
-          : 'Captured track details from Spotify. Tap Search & Links to find open-audio downloads or official links.',
+          ? 'Open Spotify Web in the built-in browser to view your playlist, or import a CSV/TXT export to search every track.'
+          : 'Captured details from Spotify! Tap the track to search download sites, open-audio matches, or open Spotify Web inside the app.',
+    );
+  }
+
+  Future<ExternalPlaylistResult> _fetchYouTubeOEmbed(String url) async {
+    final oembedUri = Uri.https('www.youtube.com', '/oembed', {'url': url, 'format': 'json'});
+    final resp = await http
+        .get(oembedUri, headers: {'User-Agent': _userAgent})
+        .timeout(const Duration(seconds: 12));
+    if (resp.statusCode != 200) {
+      throw HttpException('YouTube oEmbed returned HTTP ${resp.statusCode}.');
+    }
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    final rawTitle = (data['title'] as String?)?.trim() ?? 'YouTube Track';
+    final author = (data['author_name'] as String?)?.trim() ?? 'YouTube';
+    final thumb = data['thumbnail_url'] as String?;
+    final parsed = Formatters.parseTrackName(rawTitle);
+
+    final track = DetectedTrack(
+      id: _uuid.v4(),
+      title: parsed.title,
+      artist: parsed.artist != 'Unknown Artist' ? parsed.artist : author,
+      sourceApp: url.contains('music.youtube.com') ? 'YouTube Music' : 'YouTube',
+      sourceUrl: url,
+      coverUrl: thumb,
+      detectedAt: DateTime.now(),
+    );
+
+    return ExternalPlaylistResult(
+      title: track.title,
+      sourceName: track.sourceApp,
+      sourceUrl: url,
+      thumbnailUrl: thumb,
+      tracks: [track],
+      note: 'Captured song details. Tap the track to see sites, open-audio matches, and built-in browser links.',
+    );
+  }
+
+  Future<ExternalPlaylistResult> _fetchSoundCloudOEmbed(String url) async {
+    final oembedUri = Uri.https('soundcloud.com', '/oembed', {'format': 'json', 'url': url});
+    final resp = await http
+        .get(oembedUri, headers: {'User-Agent': _userAgent})
+        .timeout(const Duration(seconds: 12));
+    if (resp.statusCode != 200) {
+      throw HttpException('SoundCloud oEmbed returned HTTP ${resp.statusCode}.');
+    }
+    final data = jsonDecode(resp.body) as Map<String, dynamic>;
+    final rawTitle = (data['title'] as String?)?.trim() ?? 'SoundCloud Track';
+    final author = (data['author_name'] as String?)?.trim() ?? 'SoundCloud';
+    final thumb = data['thumbnail_url'] as String?;
+
+    final track = DetectedTrack(
+      id: _uuid.v4(),
+      title: rawTitle,
+      artist: author,
+      sourceApp: 'SoundCloud',
+      sourceUrl: url,
+      coverUrl: thumb,
+      detectedAt: DateTime.now(),
+    );
+
+    return ExternalPlaylistResult(
+      title: rawTitle,
+      sourceName: 'SoundCloud',
+      sourceUrl: url,
+      thumbnailUrl: thumb,
+      tracks: [track],
+      note: 'Captured track details from SoundCloud. Tap to search sites & open-audio matches.',
     );
   }
 
@@ -468,7 +531,6 @@ class TrackRadarService {
     if (lines.isEmpty) return const [];
     final now = DateTime.now();
 
-    // Detect CSV with Track Name / Artist Name columns (e.g., Exportify)
     final header = lines.first.toLowerCase();
     if (header.contains(',') && (header.contains('track') || header.contains('title')) && header.contains('artist')) {
       final headers = _splitCsvLine(lines.first).map((e) => e.toLowerCase().trim()).toList();
@@ -508,7 +570,6 @@ class TrackRadarService {
       }
     }
 
-    // Fallback: plain text lines ("Artist - Title" or "Title")
     return lines.map((line) {
       final parsed = Formatters.parseTrackName(line.trim());
       return DetectedTrack(
